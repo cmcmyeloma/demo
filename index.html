@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <!-- 핸드폰 화면에 맞게 크기를 조정하고, 손가락으로 확대/축소되지 않도록 함 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>똥 피하기 게임</title>
+
+  <!-- ── 홈 화면 앱 설치용 설정 ────────────────────────── -->
+  <!-- 앱 정보(이름, 아이콘, 세로 화면 등)를 담은 파일 연결 -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#4a78d0">
+
+  <!-- 아이폰(iOS) 사파리용 홈 화면 앱 설정 -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="똥 피하기">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <style>
+    /* 전체 화면 스타일 */
+    body {
+      margin: 0;
+      overflow: hidden; /* 스크롤바가 생기지 않도록 숨김 */
+      background-color: #f0f4f8; /* 눈이 편한 밝은 파란빛 배경 */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    /* 게임이 펼쳐지는 공간(캔버스 역할) */
+    #game-area {
+      position: relative;
+      width: 100vw;   /* 화면 너비 전체 */
+      height: 100vh;  /* 화면 높이 전체 */
+    }
+
+    /* 플레이어(캐릭터) 스타일 */
+    #player {
+      position: absolute;
+      font-size: 64px;        /* 이모지 크기: 크게 설정 */
+      line-height: 1;
+      user-select: none;      /* 클릭해도 텍스트가 선택되지 않도록 */
+      transition: left 0.05s linear; /* 좌우 이동을 부드럽게 보이게 함 */
+    }
+
+    /* ── 화면 아래 조작 버튼 영역 ────────────── */
+    #controls {
+      position: fixed;          /* 화면에 항상 고정 */
+      bottom: 20px;             /* 화면 아래쪽에서 20px 띄움 */
+      left: 0;
+      width: 100%;
+      display: flex;
+      justify-content: space-between; /* 왼쪽/오른쪽 버튼을 양 끝으로 */
+      padding: 0 20px;          /* 좌우 안쪽 여백 */
+      box-sizing: border-box;
+      pointer-events: none;     /* 영역 자체는 터치를 통과시키고, 버튼만 반응 */
+    }
+
+    /* 개별 버튼 모양 */
+    .control-btn {
+      pointer-events: auto;     /* 버튼은 터치에 반응하도록 */
+      width: 90px;
+      height: 90px;
+      font-size: 40px;
+      border: none;
+      border-radius: 50%;       /* 동그란 버튼 */
+      background-color: rgba(30, 100, 220, 0.75); /* 반투명 파란색 */
+      color: #ffffff;
+      user-select: none;        /* 글자 선택 방지 */
+      -webkit-user-select: none;
+      touch-action: none;       /* 버튼 누를 때 화면 스크롤/확대 방지 */
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 버튼을 누르고 있을 때 살짝 진하게 (눌린 느낌) */
+    .control-btn:active {
+      background-color: rgba(20, 70, 170, 0.9);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 게임 영역 -->
+  <div id="game-area">
+    <!-- 플레이어 캐릭터: 똥 이모지 -->
+    <div id="player">💩</div>
+
+    <!-- 화면 아래 왼쪽·오른쪽 조작 버튼 -->
+    <div id="controls">
+      <button id="btn-left" class="control-btn" aria-label="왼쪽으로 이동">◀</button>
+      <button id="btn-right" class="control-btn" aria-label="오른쪽으로 이동">▶</button>
+    </div>
+  </div>
+
+  <script>
+    // ─────────────────────────────────────
+    // 1. 필요한 요소 가져오기
+    // ─────────────────────────────────────
+    const player = document.getElementById('player');   // 플레이어 요소
+    const gameArea = document.getElementById('game-area'); // 게임 영역 요소
+
+    // ─────────────────────────────────────
+    // 2. 초기 위치 설정
+    // ─────────────────────────────────────
+    const playerWidth = 64;   // 캐릭터의 대략적인 너비(px) — 폰트 크기와 맞춤
+    const bottomMargin = 40;  // 화면 아래쪽에서 얼마나 띄울지(px)
+
+    // 화면 너비의 절반에서 캐릭터 너비 절반을 빼면 정중앙
+    let playerX = (window.innerWidth / 2) - (playerWidth / 2);
+
+    // 캐릭터를 화면 아래쪽에 고정
+    player.style.bottom = bottomMargin + 'px';
+    player.style.left = playerX + 'px';
+
+    // ─────────────────────────────────────
+    // 3. 이동 속도 및 키 상태 관리
+    // ─────────────────────────────────────
+    const speed = 6; // 한 프레임에 움직이는 거리(px). 숫자가 클수록 빠름
+
+    // 현재 어떤 키가 눌려 있는지 기록하는 객체
+    const keys = {
+      ArrowLeft: false,
+      ArrowRight: false,
+    };
+
+    // 키를 누를 때: 해당 방향을 true로 바꿈
+    document.addEventListener('keydown', function (e) {
+      if (e.key in keys) {
+        keys[e.key] = true;
+      }
+    });
+
+    // 키를 뗄 때: 해당 방향을 false로 바꿈
+    document.addEventListener('keyup', function (e) {
+      if (e.key in keys) {
+        keys[e.key] = false;
+      }
+    });
+
+    // ─────────────────────────────────────
+    // 3-1. 화면 버튼(터치)으로도 움직이게 하기
+    // ─────────────────────────────────────
+    const btnLeft = document.getElementById('btn-left');   // 왼쪽 버튼
+    const btnRight = document.getElementById('btn-right');  // 오른쪽 버튼
+
+    // 버튼을 눌렀을 때 해당 방향 키를 켜고, 뗐을 때 끄는 함수를 연결
+    // direction: 'ArrowLeft' 또는 'ArrowRight'
+    function bindButton(button, direction) {
+      // 누르기 시작 → 이동 시작
+      const press = function (e) {
+        e.preventDefault();       // 화면 스크롤/확대 등 기본 동작 막기
+        keys[direction] = true;
+      };
+      // 손가락/마우스를 뗌 → 이동 멈춤
+      const release = function (e) {
+        e.preventDefault();
+        keys[direction] = false;
+      };
+
+      // 터치(핸드폰) 이벤트
+      button.addEventListener('touchstart', press, { passive: false });
+      button.addEventListener('touchend', release);
+      button.addEventListener('touchcancel', release);
+
+      // 마우스(PC에서 테스트용) 이벤트
+      button.addEventListener('mousedown', press);
+      button.addEventListener('mouseup', release);
+      // 버튼 밖으로 손가락/마우스가 빠져나가도 멈추게 함
+      button.addEventListener('mouseleave', release);
+    }
+
+    bindButton(btnLeft, 'ArrowLeft');
+    bindButton(btnRight, 'ArrowRight');
+
+    // ─────────────────────────────────────
+    // 4. 매 프레임마다 캐릭터 위치 업데이트
+    // ─────────────────────────────────────
+    function update() {
+      // 왼쪽 키가 눌려 있으면 왼쪽으로 이동
+      if (keys.ArrowLeft) {
+        playerX -= speed;
+      }
+      // 오른쪽 키가 눌려 있으면 오른쪽으로 이동
+      if (keys.ArrowRight) {
+        playerX += speed;
+      }
+
+      // ── 화면 경계 처리 ──────────────────
+      // 왼쪽 끝을 넘어가면 0으로 고정
+      if (playerX < 0) {
+        playerX = 0;
+      }
+      // 오른쪽 끝을 넘어가면 화면 오른쪽 끝으로 고정
+      const maxX = window.innerWidth - playerWidth;
+      if (playerX > maxX) {
+        playerX = maxX;
+      }
+
+      // 계산된 위치를 실제 화면에 반영
+      player.style.left = playerX + 'px';
+
+      // requestAnimationFrame: 브라우저가 화면을 그릴 때마다 update를 다시 호출
+      // (보통 1초에 60번 호출됨 → 매끄러운 움직임)
+      requestAnimationFrame(update);
+    }
+
+    // ─────────────────────────────────────
+    // 5. 게임 시작
+    // ─────────────────────────────────────
+    update(); // 첫 번째 프레임 실행 → 이후 자동으로 반복됨
+
+    // ─────────────────────────────────────
+    // 앱 설치를 위한 서비스워커 등록
+    // ─────────────────────────────────────
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function (err) {
+          console.log('서비스워커 등록 실패:', err);
+        });
+      });
+    }
+
+    // ─────────────────────────────────────
+    // 6. 창 크기가 바뀌어도 캐릭터가 화면 안에 있도록 조정
+    // ─────────────────────────────────────
+    window.addEventListener('resize', function () {
+      const maxX = window.innerWidth - playerWidth;
+      if (playerX > maxX) {
+        playerX = maxX;
+      }
+    });
+  </script>
+
+</body>
+</html>
